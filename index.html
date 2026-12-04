@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devoluciones</title>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+:root{--bg:#000;--ink:#fff;--card:#0b0b0b;--line:#1d3a1d;--green:#2bff6e;--main:#2bff6e;--on-main:#000;--ok:#2bff6e;--err:#ff5c5c}
+*{box-sizing:border-box}
+body{margin:0;color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
+.screen{display:none;padding:20px;max-width:480px;margin:0 auto}
+.screen.on{display:block}
+h1{font-size:24px;margin:16px 0 8px;color:var(--green)}
+p{margin:0 0 14px;line-height:1.4}
+input{caret-color:var(--green);width:100%;font-size:28px;font-weight:700;letter-spacing:3px;text-transform:uppercase;padding:14px;border:2px solid var(--green);border-radius:10px;background:var(--card);color:var(--green);text-align:center}
+button{width:100%;font-size:20px;font-weight:700;padding:16px;border:0;border-radius:10px;background:var(--main);color:var(--on-main);margin-top:14px}
+button:disabled{opacity:.4}
+button.sec{background:transparent;color:var(--green);border:2px solid var(--green)}
+#reader,#reader2{width:100%;border-radius:10px;overflow:hidden;background:#000;min-height:180px}
+#msg,#msg2{min-height:24px;font-weight:600;margin:10px 0 0}
+.list{max-height:30vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:10px}
+.list div{padding:8px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;word-break:break-all}
+.count{font-size:18px;font-weight:700;color:var(--green)}
+.code{font-size:26px;font-weight:800;text-align:center;color:var(--green);background:var(--card);border:2px solid var(--green);border-radius:10px;padding:18px;margin:10px 0;word-break:break-all}
+.check{width:110px;height:110px;border-radius:50%;background:var(--ok);color:#000;font-size:70px;line-height:110px;text-align:center;margin:40px auto 20px}
+.err{color:var(--err)}.good{color:var(--ok)}
+</style>
+</head>
+<body>
+
+<div class="screen on" id="s1">
+  <h1>Ingresa tu patente</h1>
+  <p>Escríbela en mayúsculas y sin guion. Ejemplo: ABCD12</p>
+  <input id="ppu" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="ABCD12">
+  <button id="b1">Continuar</button>
+</div>
+
+<div class="screen" id="s2">
+  <h1>Escanea los códigos de barra</h1>
+  <p>Acerca la cámara a cada código. Se agregan solos.</p>
+  <div id="reader"></div>
+  <div id="msg"></div>
+  <div class="count">Escaneados: <span id="n">0</span></div>
+  <div class="list" id="list"></div>
+  <button id="b2" disabled>Estoy listo</button>
+</div>
+
+<div class="screen" id="s3">
+  <h1>Escanea tu documento de devolución</h1>
+  <div id="reader2"></div>
+  <div id="msg2"></div>
+  <div class="code" id="doc" style="display:none"></div>
+  <button id="b3" disabled>Estoy listo</button>
+  <button id="b3r" class="sec" style="display:none">Escanear otra vez</button>
+</div>
+
+<div class="screen" id="s4">
+  <div class="check" id="ico">✓</div>
+  <h1 id="t4" style="text-align:center">Muchas gracias por tu compromiso y buen trabajo</h1>
+  <p id="p4" style="text-align:center"></p>
+  <button id="b4" style="display:none">Reintentar envío</button>
+</div>
+
+<script>
+// 1) PEGA AQUÍ la dirección que te da Google Apps Script (termina en /exec)
+var URL_SCRIPT = "PEGA_AQUI_LA_URL";
+function urlFinal() {
+  if (URL_SCRIPT.indexOf("PEGA_AQUI") < 0) return URL_SCRIPT;
+  var u = null;
+  try { u = localStorage.getItem("urlscript"); } catch (e) {}
+  if (!u) {
+    u = prompt("Pega aquí la URL del script de Google (termina en /exec)");
+    if (u) { u = u.trim(); try { localStorage.setItem("urlscript", u); } catch (e) {} }
+  }
+  return u;
+}
+
+var ppu = "", lpns = [], vistos = new Set(), docCode = "", scanner = null, audioCtx = null;
+var $ = function (id) { return document.getElementById(id); };
+
+function show(id) {
+  document.querySelectorAll(".screen").forEach(function (s) { s.classList.remove("on"); });
+  $(id).classList.add("on");
+}
+function beep(freq, ms) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq; g.gain.value = 0.2;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + ms / 1000);
+  } catch (e) {}
+}
+function vibrar(p) { if (navigator.vibrate) navigator.vibrate(p); }
+
+function iniciar(el, alLeer, msgId) {
+  scanner = new Html5Qrcode(el);
+  scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 260, height: 160 } }, alLeer)
+    .catch(function () {
+      $(msgId).className = "err";
+      $(msgId).textContent = "No se pudo abrir la cámara. Da permiso a la cámara y recarga la página.";
+    });
+}
+function detener() {
+  if (!scanner) return Promise.resolve();
+  var s = scanner; scanner = null;
+  return s.stop().then(function () { s.clear(); }).catch(function () {});
+}
+
+// Pantalla 1
+$("ppu").addEventListener("input", function () {
+  this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+});
+$("b1").onclick = function () {
+  var v = $("ppu").value;
+  if (v.length < 5) { alert("Revisa la patente: escríbela completa, sin guion."); return; }
+  ppu = v; beep(600, 80); show("s2");
+  iniciar("reader", leerLPN, "msg");
+};
+
+// Pantalla 2: LPN
+function leerLPN(texto) {
+  var c = texto.trim();
+  if (!c) return;
+  if (vistos.has(c)) {
+    $("msg").className = "err"; $("msg").textContent = "Ya escaneado: " + c;
+    return;
+  }
+  vistos.add(c); lpns.push(c);
+  beep(1000, 120); vibrar(150);
+  $("msg").className = "good"; $("msg").textContent = "Agregado: " + c;
+  var d = document.createElement("div"); d.textContent = lpns.length + ".  " + c;
+  $("list").insertBefore(d, $("list").firstChild);
+  $("n").textContent = lpns.length;
+  $("b2").disabled = false;
+}
+$("b2").onclick = function () {
+  detener().then(function () { show("s3"); iniciar("reader2", leerDoc, "msg2"); });
+};
+
+// Pantalla 3: documento de devolución
+function leerDoc(texto) {
+  var c = texto.trim();
+  if (!c) return;
+  docCode = c; beep(1000, 120); vibrar(150);
+  detener().then(function () {
+    $("doc").textContent = c; $("doc").style.display = "block";
+    $("reader2").style.display = "none";
+    $("msg2").className = "good"; $("msg2").textContent = "Documento leído";
+    $("b3").disabled = false; $("b3r").style.display = "block";
+  });
+}
+$("b3r").onclick = function () {
+  docCode = ""; $("doc").style.display = "none"; $("reader2").style.display = "block";
+  $("msg2").textContent = ""; $("b3").disabled = true; $("b3r").style.display = "none";
+  iniciar("reader2", leerDoc, "msg2");
+};
+$("b3").onclick = enviar;
+
+// Envío a Google Drive (Hojas de cálculo)
+function enviar() {
+  var destino = urlFinal();
+  show("s4");
+  $("ico").style.display = "block"; $("b4").style.display = "none";
+  if (!destino) {
+    $("ico").style.display = "none";
+    $("t4").textContent = "Falta la dirección del script";
+    $("p4").textContent = "Toca Reintentar y pega la URL que termina en /exec.";
+    $("b4").style.display = "block";
+    return;
+  }
+  $("t4").textContent = "Enviando…"; $("p4").textContent = "No cierres la página.";
+  fetch(destino, {
+    method: "POST", mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ ppu: ppu, lpns: lpns, doc: docCode })
+  }).then(function () {
+    beep(800, 150); vibrar([100, 60, 100]);
+    $("t4").textContent = "Muchas gracias por tu compromiso y buen trabajo";
+    $("p4").textContent = "Se guardaron " + lpns.length + " códigos.";
+  }).catch(function () {
+    $("ico").style.display = "none";
+    $("t4").textContent = "No se pudo enviar";
+    $("p4").textContent = "Revisa tu internet y toca Reintentar. No pierdes lo escaneado.";
+    $("b4").style.display = "block";
+  });
+}
+$("b4").onclick = enviar;
+</script>
+</body>
+</html>
