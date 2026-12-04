@@ -53,8 +53,10 @@ button.sec{background:transparent;color:var(--green);border:2px solid var(--gree
 
 <div class="screen" id="s3">
   <h1>Escanea tu documento de devolución</h1>
+  <p>Apunta al código de barras largo (el que está sobre "Código de recepción"). Pon el papel plano y la cámara a unos 15 cm.</p>
   <div id="reader2"></div>
-  <div class="row" id="rowdoc"><input id="mand" placeholder="¿No lee? Escribe el código" autocomplete="off"><button id="bmd" class="sec">Usar</button></div>
+  <div class="row" id="rowdoc"><input id="mand" placeholder="Escribe el código (CL…, 4 dígitos)" autocomplete="off"><button id="bmd" class="sec">Usar</button></div>
+  <button id="blof" class="sec">Sin número de devolución (LOF)</button>
   <div id="msg2"></div>
   <div class="code" id="doc" style="display:none"></div>
   <button id="b3" disabled>Estoy listo</button>
@@ -101,8 +103,13 @@ function beep(freq, ms) {
 function vibrar(p) { if (navigator.vibrate) navigator.vibrate(p); }
 
 function iniciar(el, alLeer, msgId) {
-  scanner = new Html5Qrcode(el);
-  scanner.start({ facingMode: "environment" }, { fps: 6, qrbox: { width: 260, height: 160 } }, alLeer)
+  scanner = new Html5Qrcode(el, { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+  var cfg = {
+    fps: 8,
+    qrbox: function (w, h) { return { width: Math.floor(w * 0.92), height: Math.floor(Math.min(h * 0.55, 150)) }; },
+    videoConstraints: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }
+  };
+  scanner.start({ facingMode: "environment" }, cfg, alLeer)
     .catch(function () {
       $(msgId).className = "err";
       $(msgId).textContent = "No se pudo abrir la cámara. Da permiso a la cámara y recarga la página.";
@@ -176,31 +183,31 @@ $("b2").onclick = function () {
 };
 
 // Pantalla 3: documento de devolución
-var dcand = "", dcnt = 0;
+var docListo = false;
 function leerDocCam(texto) {
-  var c = texto.trim(); if (!c) return;
-  if (c !== dcand) { dcand = c; dcnt = 1; return; }
-  dcnt++; if (dcnt < 2) return;
-  dcand = ""; dcnt = 0;
+  var c = texto.trim(); if (!c || docListo) return;
+  docListo = true;
   leerDoc(c);
 }
+$("blof").onclick = function () { leerDoc("LOF"); };
 $("bmd").onclick = function () {
-  var c = $("mand").value.replace(/\s+/g, "");
+  var c = $("mand").value.replace(/\s+/g, "").toUpperCase();
   if (c) leerDoc(c);
 };
 function leerDoc(texto) {
   var c = texto.trim();
   if (!c) return;
+  docListo = true;
   docCode = c; beep(1000, 120); vibrar(150);
   detener().then(function () {
     $("doc").textContent = c; $("doc").style.display = "block";
-    $("reader2").style.display = "none"; $("rowdoc").style.display = "none";
+    $("reader2").style.display = "none"; $("rowdoc").style.display = "none"; $("blof").style.display = "none";
     $("msg2").className = "good"; $("msg2").textContent = "Documento leído";
     $("b3").disabled = false; $("b3r").style.display = "block";
   });
 }
 $("b3r").onclick = function () {
-  docCode = ""; $("doc").style.display = "none"; $("reader2").style.display = "block"; $("rowdoc").style.display = "flex";
+  docListo = false; docCode = ""; $("doc").style.display = "none"; $("reader2").style.display = "block"; $("rowdoc").style.display = "flex"; $("blof").style.display = "block";
   $("msg2").textContent = ""; $("b3").disabled = true; $("b3r").style.display = "none";
   iniciar("reader2", leerDocCam, "msg2");
 };
